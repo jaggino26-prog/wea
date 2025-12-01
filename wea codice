@@ -1,0 +1,584 @@
+import SwiftUI
+import MapKit
+import PhotosUI
+import CoreLocation
+
+// MARK: - 1. CONFIGURAZIONE COLORI & ESTENSIONI
+
+extension Color {
+    static let weaBlue = Color(red: 0.42, green: 0.67, blue: 1.00) // #6BABFF
+    static let weaBg = Color.white
+    static let weaTextBlack = Color.black
+    
+    // Colori Home Light (Grigio/Azzurrino)
+    static let weaLightCloud = Color(red: 0.95, green: 0.96, blue: 0.98)
+    static let weaIceBlue = Color(red: 0.85, green: 0.90, blue: 0.95)
+    
+    // Colori Badge
+    static let achRain = Color(red: 0.85, green: 0.92, blue: 0.98)
+    static let achSun = Color(red: 1.0, green: 0.95, blue: 0.8)
+    static let achStorm = Color(red: 1.0, green: 0.98, blue: 0.85)
+    static let achSnow = Color(red: 0.9, green: 0.95, blue: 1.0)
+}
+
+// Fix per Mappa e Coordinate
+extension MKCoordinateRegion: Equatable {
+    public static func == (lhs: MKCoordinateRegion, rhs: MKCoordinateRegion) -> Bool {
+        lhs.center.latitude == rhs.center.latitude &&
+        lhs.center.longitude == rhs.center.longitude &&
+        lhs.span.latitudeDelta == rhs.span.latitudeDelta &&
+        lhs.span.longitudeDelta == rhs.span.longitudeDelta
+    }
+}
+
+extension CLLocationCoordinate2D: Equatable {
+    public static func == (lhs: CLLocationCoordinate2D, rhs: CLLocationCoordinate2D) -> Bool {
+        lhs.latitude == rhs.latitude && lhs.longitude == rhs.longitude
+    }
+}
+
+// MARK: - 2. MODELLI DATI
+
+enum AchievementType {
+    case rain, sun, storm, snow
+}
+
+struct Achievement: Identifiable {
+    let id = UUID()
+    let type: AchievementType
+    let title: String
+    let description: String
+    let icon: String
+    let progress: String
+    let bgColor: Color
+    let iconColor: Color
+}
+
+struct User: Identifiable {
+    let id: String
+    var username: String
+    var fullName: String
+    var photoUrl: String?
+    var bio: String
+    let shotsCount: String
+    let likesCount: String
+    let memberSince: String
+}
+
+struct Story: Identifiable {
+    let id: UUID
+    let user: User
+    let image: UIImage
+    let weatherIcon: String
+    let coordinate: CLLocationCoordinate2D
+    let locationName: String
+    let temperature: String
+    let createdAt: Date
+    
+    func timeAgo() -> String {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .short
+        return formatter.localizedString(for: createdAt, relativeTo: Date())
+    }
+}
+
+// MARK: - 3. VIEW MODEL
+
+class WeaViewModel: ObservableObject {
+    @Published var stories: [Story] = []
+    
+    // Dati Utente (Editabili)
+    @Published var currentUser = User(
+        id: "me",
+        username: "@anikarahman98",
+        fullName: "Anika Rahman",
+        photoUrl: "profile_placeholder",
+        bio: "Hi, I'm Anika. I love capturing weather moments and sharing what the sky looks like from where I am.",
+        shotsCount: "2.076",
+        likesCount: "5k +",
+        memberSince: "April 2024"
+    )
+    
+    @Published var achievements: [Achievement] = []
+    @Published var mapFocusRegion: MKCoordinateRegion?
+    
+    // Immagine profilo reale (se l'utente la cambia)
+    @Published var profileImage: UIImage? = nil
+    
+    init() {
+        loadMockData()
+        loadAchievements()
+        // Carica foto placeholder se esiste
+        if let photoName = currentUser.photoUrl {
+            profileImage = UIImage(named: photoName)
+        }
+    }
+    
+    func loadMockData() {
+        let u1 = User(id: "u1", username: "Marco", fullName: "Marco", photoUrl: nil, bio: "", shotsCount: "0", likesCount: "0", memberSince: "")
+        let u2 = User(id: "u2", username: "Giulia", fullName: "Giulia", photoUrl: nil, bio: "", shotsCount: "0", likesCount: "0", memberSince: "")
+        
+        let img1 = UIImage(named: "sky1") ?? UIImage(systemName: "photo")!
+        let img2 = UIImage(named: "sky2") ?? UIImage(systemName: "photo")!
+        
+        stories = [
+            Story(id: UUID(), user: u1, image: img1, weatherIcon: "cloud.sun.fill", coordinate: CLLocationCoordinate2D(latitude: 45.434, longitude: 12.335), locationName: "Venezia", temperature: "18°", createdAt: Date()),
+            Story(id: UUID(), user: u2, image: img2, weatherIcon: "cloud.rain.fill", coordinate: CLLocationCoordinate2D(latitude: 45.490, longitude: 12.240), locationName: "Mestre", temperature: "15°", createdAt: Date().addingTimeInterval(-3600))
+        ]
+    }
+    
+    func loadAchievements() {
+        achievements = [
+            Achievement(type: .rain, title: "Rain Catcher", description: "Sbloccato dopo aver postato 20 foto sotto la pioggia.", icon: "cloud.rain.fill", progress: "20/20", bgColor: .achRain, iconColor: .blue),
+            Achievement(type: .sun, title: "Sun Seeker", description: "Guadagnato condividendo 40 foto in giornate di sole.", icon: "sun.max.fill", progress: "40/40", bgColor: .achSun, iconColor: .orange),
+            Achievement(type: .storm, title: "Storm Spotter", description: "Per chi cattura l'attimo fuggente di un fulmine.", icon: "bolt.fill", progress: "1/5", bgColor: .achStorm, iconColor: .yellow),
+            Achievement(type: .snow, title: "Snow Watcher", description: "Ricevuto dopo aver condiviso 8 paesaggi innevati.", icon: "snowflake", progress: "8/8", bgColor: .achSnow, iconColor: .cyan)
+        ]
+    }
+    
+    func addStory(image: UIImage, icon: String) {
+        let newStory = Story(id: UUID(), user: currentUser, image: image, weatherIcon: icon, coordinate: CLLocationCoordinate2D(latitude: 45.4408, longitude: 12.3155), locationName: "Posizione Attuale", temperature: "19°", createdAt: Date())
+        withAnimation { stories.insert(newStory, at: 0) }
+    }
+    
+    func saveProfile(bio: String, newImage: UIImage?) {
+        currentUser.bio = bio
+        if let newImg = newImage {
+            profileImage = newImg
+        }
+    }
+}
+
+// MARK: - 4. MAIN ENTRY POINT
+
+struct ContentView: View {
+    @StateObject var viewModel = WeaViewModel()
+    @State private var showSplash = true
+    @State private var hasCompletedOnboarding = false
+    @State private var currentTab = 0
+    @State private var showCamera = false
+    
+    // Stato per Popup Animazioni
+    @State private var selectedAchievement: Achievement? = nil
+    
+    var body: some View {
+        ZStack {
+            if showSplash {
+                SplashScreenView()
+                    .transition(.opacity)
+                    .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { withAnimation { showSplash = false } } }
+                    .zIndex(3)
+            } else if !hasCompletedOnboarding {
+                OnboardingView(isOnboardingCompleted: $hasCompletedOnboarding).zIndex(2)
+            } else {
+                ZStack {
+                    switch currentTab {
+                    case 0: HomeView(viewModel: viewModel, showCamera: $showCamera, currentTab: $currentTab)
+                    case 1: MapView(viewModel: viewModel)
+                    case 2: ProfileView(viewModel: viewModel, onSelectAchievement: { ach in withAnimation { selectedAchievement = ach } })
+                    default: HomeView(viewModel: viewModel, showCamera: $showCamera, currentTab: $currentTab)
+                    }
+                    
+                    VStack { Spacer(); CustomTabBar(currentTab: $currentTab) }.edgesIgnoringSafeArea(.bottom)
+                }
+                .sheet(isPresented: $showCamera) { CameraUploadView(viewModel: viewModel, isPresented: $showCamera) }
+                
+                // POPUP ANIMAZIONE BADGE
+                if let ach = selectedAchievement {
+                    AchievementAnimationOverlay(achievement: ach) {
+                        withAnimation { selectedAchievement = nil }
+                    }
+                    .zIndex(10)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - 5. SISTEMA ANIMAZIONI BADGE (Cinematografiche)
+
+struct AchievementAnimationOverlay: View {
+    let achievement: Achievement
+    let dismiss: () -> Void
+    
+    var body: some View {
+        ZStack {
+            Rectangle().fill(.ultraThinMaterial).colorScheme(.dark).ignoresSafeArea().onTapGesture { dismiss() }
+            
+            VStack(spacing: 30) {
+                // BOX ANIMAZIONE
+                ZStack {
+                    Circle().fill(achievement.bgColor.opacity(0.2)).frame(width: 280, height: 280).blur(radius: 20)
+                    
+                    switch achievement.type {
+                    case .rain: RainAnimationPro()
+                    case .sun: SunAnimationPro()
+                    case .storm: StormAnimationPro() // Quella dell'albero!
+                    case .snow: SnowAnimationPro()
+                    }
+                }
+                .frame(height: 300)
+                
+                VStack(spacing: 15) {
+                    Text(achievement.title).font(.system(size: 32, weight: .heavy)).foregroundColor(.white).shadow(radius: 10)
+                    Text(achievement.description).font(.body).fontWeight(.medium).foregroundColor(.white.opacity(0.9)).multilineTextAlignment(.center).padding(.horizontal, 40)
+                }
+                
+                Spacer().frame(height: 20)
+                
+                Button(action: dismiss) {
+                    Image(systemName: "xmark").font(.system(size: 22, weight: .bold)).foregroundColor(.black).padding(15).background(Color.white).clipShape(Circle()).shadow(radius: 5)
+                }.padding(.bottom, 50)
+            }
+        }
+    }
+}
+
+// 1. STORM (ALBERO CARBONIZZATO)
+struct StormAnimationPro: View {
+    @State private var flash = false
+    @State private var isBurnt = false
+    @State private var shake = false
+    
+    var body: some View {
+        ZStack {
+            // Albero (Icona Apple)
+            Image(systemName: "tree.fill")
+                .font(.system(size: 140))
+                .foregroundColor(isBurnt ? .black : .green) // Cambio colore
+                .offset(y: 60)
+                .offset(x: shake ? 5 : -5)
+                .animation(shake ? .default.repeatCount(6).speed(4) : .default, value: shake)
+            
+            // Fumo (dopo bruciato)
+            if isBurnt {
+                Image(systemName: "smoke.fill")
+                    .font(.system(size: 80))
+                    .foregroundColor(.gray.opacity(0.6))
+                    .offset(y: -20)
+                    .transition(.opacity)
+            }
+            
+            // Fulmine
+            Image(systemName: "bolt.fill")
+                .font(.system(size: 120))
+                .foregroundColor(.yellow)
+                .shadow(color: .yellow, radius: 20)
+                .offset(y: -80)
+                .opacity(flash ? 1 : 0)
+                .scaleEffect(flash ? 1.2 : 0.8)
+            
+            // Flash schermo bianco
+            Color.white.opacity(flash ? 0.8 : 0).ignoresSafeArea()
+        }
+        .onAppear {
+            // Sequenza
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                withAnimation(.easeIn(duration: 0.1)) { flash = true } // Fulmine arriva
+                withAnimation(.spring()) { shake = true } // Albero trema
+                
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                    withAnimation(.linear(duration: 0)) { isBurnt = true } // Brucia istantaneamente
+                }
+                
+                withAnimation(.easeOut(duration: 0.3).delay(0.2)) { flash = false } // Fulmine via
+                shake = false
+            }
+        }
+    }
+}
+
+// 2. SUN (Raggi rotanti)
+struct SunAnimationPro: View {
+    @State private var rotate = false
+    var body: some View {
+        ZStack {
+            Image(systemName: "sun.max.fill")
+                .font(.system(size: 160))
+                .foregroundColor(.orange)
+                .rotationEffect(.degrees(rotate ? 360 : 0))
+                .animation(.linear(duration: 10).repeatForever(autoreverses: false), value: rotate)
+                .shadow(color: .orange, radius: 20)
+        }.onAppear { rotate = true }
+    }
+}
+
+// 3. RAIN (Minimal)
+struct RainAnimationPro: View {
+    @State private var animate = false
+    var body: some View {
+        ZStack {
+            Image(systemName: "cloud.fill").font(.system(size: 140)).foregroundStyle(.white, .gray).shadow(radius: 10).offset(y: -50)
+            ForEach(0..<15) { i in
+                Image(systemName: "drop.fill").font(.title3).foregroundColor(.blue).offset(x: CGFloat.random(in: -60...60), y: animate ? 200 : -20).opacity(animate ? 0 : 1).animation(.linear(duration: 1).repeatForever(autoreverses: false).delay(Double.random(in: 0...1)), value: animate)
+            }
+        }.onAppear { animate = true }
+    }
+}
+
+// 4. SNOW (Pupazzo + Neve)
+struct SnowAnimationPro: View {
+    @State private var animate = false
+    var body: some View {
+        ZStack {
+            VStack(spacing: -12) {
+                Circle().fill(.white).frame(width: 40).shadow(radius: 2)
+                Circle().fill(.white).frame(width: 60).shadow(radius: 2)
+                Circle().fill(.white).frame(width: 80).shadow(radius: 2)
+            }.offset(y: 50)
+            ForEach(0..<20) { _ in Image(systemName: "snowflake").foregroundColor(.white).offset(x: CGFloat.random(in: -100...100), y: animate ? 250 : -200).animation(.linear(duration: 3).repeatForever(autoreverses: false).delay(Double.random(in: 0...2)), value: animate) }
+        }.onAppear { animate = true }
+    }
+}
+
+// MARK: - 6. PROFILE VIEW (SCORREVOLE + EDITABILE)
+
+struct ProfileView: View {
+    @ObservedObject var viewModel: WeaViewModel
+    var onSelectAchievement: (Achievement) -> Void
+    @State private var isEditing = false
+    @State private var editBioText = ""
+    @State private var selectedItem: PhotosPickerItem? = nil
+    
+    var body: some View {
+        NavigationView {
+            ScrollView {
+                VStack(spacing: 20) {
+                    
+                    // HEADER con Trofeo
+                    HStack {
+                        Image(systemName: "trophy.fill").font(.title).foregroundColor(.yellow)
+                        Spacer()
+                        Text("My profile").font(.headline)
+                        Spacer()
+                        // Placeholder per bilanciare
+                        Image(systemName: "trophy.fill").font(.title).foregroundColor(.clear)
+                    }
+                    .padding(.horizontal)
+                    .padding(.top, 10)
+                    
+                    // FOTO & INFO
+                    VStack(spacing: 15) {
+                        ZStack(alignment: .bottomTrailing) {
+                            if isEditing {
+                                PhotosPicker(selection: $selectedItem, matching: .images) {
+                                    ProfileImage(image: viewModel.profileImage)
+                                        .overlay(Color.black.opacity(0.4).clipShape(Circle()))
+                                        .overlay(Image(systemName: "pencil").foregroundColor(.white).font(.largeTitle))
+                                }
+                            } else {
+                                ProfileImage(image: viewModel.profileImage)
+                            }
+                            
+                            Image(systemName: "cloud.fill").foregroundColor(.white).padding(8).background(Color.weaBlue).clipShape(Circle()).overlay(Circle().stroke(Color.white, lineWidth: 3)).offset(x: 5, y: -5)
+                        }
+                        
+                        VStack(spacing: 5) {
+                            Text(viewModel.currentUser.fullName).font(.title).bold()
+                            Text(viewModel.currentUser.username).font(.subheadline).foregroundColor(.gray)
+                        }
+                    }
+                    
+                    // STATS BOX AZZURRO (Mockup 1)
+                    HStack {
+                        StatBox(icon: "camera.fill", title: "Shots", value: viewModel.currentUser.shotsCount)
+                        Divider().frame(height: 40).background(Color.white.opacity(0.5))
+                        StatBox(icon: "hand.thumbsup.fill", title: "Likes", value: viewModel.currentUser.likesCount)
+                    }
+                    .padding(.vertical, 25)
+                    .background(Color.weaBlue)
+                    .cornerRadius(20)
+                    .padding(.horizontal)
+                    .shadow(color: .weaBlue.opacity(0.3), radius: 10, x: 0, y: 5)
+                    
+                    Text("Member since \(viewModel.currentUser.memberSince)").font(.footnote).foregroundColor(.gray)
+                    
+                    // BIO EDITABILE
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Bio").font(.headline)
+                        Divider()
+                        if isEditing {
+                            TextEditor(text: $editBioText)
+                                .frame(height: 80)
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.3)))
+                        } else {
+                            Text(viewModel.currentUser.bio)
+                                .font(.body)
+                                .foregroundColor(.black.opacity(0.8))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }.padding(.horizontal)
+                    
+                    // ACHIEVEMENTS
+                    VStack(alignment: .leading, spacing: 15) {
+                        Text("Achievements").font(.headline)
+                        Divider()
+                        
+                        // Lista Orizzontale
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 15) {
+                                ForEach(viewModel.achievements) { ach in
+                                    Button(action: { onSelectAchievement(ach) }) {
+                                        Image(systemName: ach.icon).font(.title).foregroundColor(ach.iconColor).padding(12).background(Color.gray.opacity(0.05)).clipShape(Circle())
+                                    }
+                                }
+                            }.padding(.horizontal)
+                        }
+                        
+                        // Lista Verticale Dettagliata
+                        VStack(spacing: 12) {
+                            ForEach(viewModel.achievements) { ach in
+                                Button(action: { onSelectAchievement(ach) }) {
+                                    HStack(alignment: .top, spacing: 15) {
+                                        Image(systemName: ach.icon)
+                                            .font(.title2)
+                                            .foregroundColor(ach.iconColor)
+                                            .frame(width: 50, height: 50)
+                                            .background(ach.bgColor)
+                                            .cornerRadius(15)
+                                        
+                                        VStack(alignment: .leading, spacing: 5) {
+                                            HStack {
+                                                Text(ach.title).font(.headline).foregroundColor(.black)
+                                                Spacer()
+                                                Text(ach.progress).font(.subheadline).foregroundColor(.gray)
+                                            }
+                                            Text(ach.description).font(.caption).foregroundColor(.gray).multilineTextAlignment(.leading)
+                                        }
+                                    }
+                                    .padding()
+                                    .background(Color.white)
+                                    .cornerRadius(15)
+                                    .shadow(color: Color.black.opacity(0.05), radius: 5, x: 0, y: 2)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal)
+                    .padding(.bottom, 100)
+                }
+            }
+            .navigationBarItems(trailing: Button(isEditing ? "Salva" : "Modifica") {
+                if isEditing { viewModel.saveProfile(bio: editBioText, newImage: nil) } else { editBioText = viewModel.currentUser.bio }
+                isEditing.toggle()
+            })
+            .onChange(of: selectedItem) { newItem in
+                Task {
+                    if let data = try? await newItem?.loadTransferable(type: Data.self), let uiImage = UIImage(data: data) {
+                        viewModel.saveProfile(bio: editBioText, newImage: uiImage)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Helpers Profilo
+struct ProfileImage: View { let image: UIImage?; var body: some View { if let img = image { Image(uiImage: img).resizable().scaledToFill().frame(width: 130, height: 130).clipShape(Circle()).overlay(Circle().stroke(Color.white, lineWidth: 4)) } else { Circle().fill(Color.gray.opacity(0.2)).frame(width: 130, height: 130).overlay(Image(systemName: "person.fill").font(.largeTitle).foregroundColor(.gray)) } } }
+struct StatBox: View { let icon: String; let title: String; let value: String; var body: some View { VStack(spacing: 5) { HStack { Image(systemName: icon); Text(title) }.font(.footnote).foregroundColor(.white.opacity(0.9)); Text(value).font(.title).bold().foregroundColor(.white) }.frame(maxWidth: .infinity) } }
+
+// MARK: - 7. HOME VIEW (LIGHT THEME)
+
+struct HomeView: View {
+    @ObservedObject var viewModel: WeaViewModel
+    @Binding var showCamera: Bool
+    @Binding var currentTab: Int
+    @Namespace private var animation
+    @State private var isExpanded = false
+    
+    var body: some View {
+        ZStack {
+            // Sfondo Chiaro e Vivo
+            LivingCloudBackgroundLight()
+            
+            VStack(spacing: 0) {
+                // Header
+                HStack {
+                    Image("vectorial").resizable().scaledToFit().frame(height: 35).overlay(Image(systemName: "cloud.fill").foregroundColor(.weaBlue).opacity(UIImage(named: "vectorial") == nil ? 1 : 0))
+                    Spacer()
+                    Button(action: { showCamera = true }) { Image(systemName: "plus.circle.fill").font(.system(size: 32)).foregroundColor(.black) }
+                }.padding(.horizontal, 25).padding(.top, 10)
+                
+                Spacer().frame(height: 10)
+                
+                if !isExpanded {
+                    VStack(spacing: 0) {
+                        Text("Venezia").font(.system(size: 38, weight: .medium))
+                        HStack { Text("18°").font(.system(size: 60, weight: .light)); Image(systemName: viewModel.stories.first?.weatherIcon ?? "cloud.sun.fill").renderingMode(.original).font(.system(size: 50)) }
+                    }.transition(.opacity)
+                    
+                    Spacer().frame(height: 20)
+                    
+                    // Allineamento
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 6) { Image(systemName: "person.2.fill").font(.caption); Text("403 foto del meteo caricate vicino a te...").font(.system(size: 13, weight: .medium)) }.foregroundColor(.black.opacity(0.7))
+                        ZStack {
+                            if viewModel.stories.isEmpty { Text("Nessuna storia.").foregroundColor(.gray) } else {
+                                ForEach(Array(viewModel.stories.prefix(3).enumerated()).reversed(), id: \.element.id) { index, story in
+                                    StoryCard(story: story)
+                                        .matchedGeometryEffect(id: story.id, in: animation)
+                                        .rotationEffect(.degrees(Double(index) * 3))
+                                        .offset(x: CGFloat(index) * 10, y: CGFloat(index) * 5)
+                                        .onTapGesture { withAnimation(.spring(response: 0.5, dampingFraction: 0.7)) { isExpanded = true } }
+                                }
+                            }
+                        }
+                    }.frame(width: 300)
+                } else {
+                    HStack { Text("Esplora la zona").font(.title2).bold(); Spacer(); Button(action: { withAnimation(.spring()) { isExpanded = false } }) { Image(systemName: "xmark.circle.fill").foregroundColor(.gray).font(.title2) } }.padding(.horizontal, 30).padding(.bottom, 10)
+                }
+                
+                if isExpanded {
+                    ScrollView {
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 15) {
+                            ForEach(viewModel.stories) { story in
+                                ZStack(alignment: .bottomLeading) {
+                                    Image(uiImage: story.image).resizable().scaledToFill().frame(height: 200).cornerRadius(15).clipped().matchedGeometryEffect(id: story.id, in: animation)
+                                    Text(story.locationName).font(.caption).bold().foregroundColor(.white).padding(8).background(Color.black.opacity(0.4)).cornerRadius(8).padding(8)
+                                }.onTapGesture { viewModel.mapFocusRegion = MKCoordinateRegion(center: story.coordinate, span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)); currentTab = 1 }
+                            }
+                        }.padding(.horizontal, 20)
+                    }
+                }
+                Spacer()
+            }
+        }
+    }
+}
+
+// SFONDO CHIARO (Light & Airy)
+struct LivingCloudBackgroundLight: View {
+    @State private var animate = false
+    var body: some View {
+        ZStack {
+            Color.weaLightCloud
+            Circle().fill(Color.weaBlue.opacity(0.3)).frame(width: 350, height: 350).blur(radius: 80).offset(x: animate ? -100 : 100, y: animate ? -50 : 50).animation(.easeInOut(duration: 15).repeatForever(autoreverses: true), value: animate)
+            Circle().fill(Color.weaIceBlue.opacity(0.6)).frame(width: 400, height: 400).blur(radius: 90).offset(x: animate ? 20 : -20, y: animate ? 150 : -50).animation(.easeInOut(duration: 20).repeatForever(autoreverses: true), value: animate)
+        }.edgesIgnoringSafeArea(.all).onAppear { animate = true }
+    }
+}
+
+// MARK: - SPLASH & ONBOARDING
+struct SplashScreenView: View {
+    @State private var isRotating = false
+    var body: some View { ZStack { Color.weaBlue.edgesIgnoringSafeArea(.all); VStack(spacing: 5) { Image("wea_logo").resizable().scaledToFit().frame(width: 140, height: 140).rotationEffect(.degrees(isRotating ? 360 : 0)).animation(.linear(duration: 8).repeatForever(autoreverses: false), value: isRotating).overlay(Image(systemName: "cloud.fill").font(.system(size: 120)).foregroundColor(.white).opacity(UIImage(named: "wea_logo") == nil ? 1 : 0)); Text("Wea").font(.system(size: 60, weight: .heavy)).foregroundColor(.black).kerning(-2).padding(.horizontal, 40).fixedSize(horizontal: true, vertical: false).padding(.top, 10) } }.onAppear { isRotating = true } }
+}
+
+struct OnboardingView: View {
+    @Binding var isOnboardingCompleted: Bool; @State private var isRotating = false
+    var body: some View { ZStack { Color.weaBlue.edgesIgnoringSafeArea(.all); VStack(spacing: 30) { Spacer(); Image("wea_logo").resizable().scaledToFit().frame(width: 120, height: 120).rotationEffect(.degrees(isRotating ? 360 : 0)).animation(.linear(duration: 10).repeatForever(autoreverses: false), value: isRotating).overlay(Image(systemName: "cloud.fill").font(.system(size: 100)).foregroundColor(.white).opacity(UIImage(named: "wea_logo") == nil ? 1 : 0)); Text("Wea").font(.system(size: 50, weight: .heavy)).foregroundColor(.black).kerning(-2).padding(.horizontal, 40).fixedSize(horizontal: true, vertical: false); VStack(spacing: 20) { FeatureRow(icon: "person.2.fill", text: "Meteo umano."); FeatureRow(icon: "camera.fill", text: "Guarda il cielo reale."); FeatureRow(icon: "location.fill", text: "Condividi la tua zona.") }.padding(); Spacer(); Button(action: { withAnimation { isOnboardingCompleted = true } }) { Text("Inizia").font(.headline).bold().foregroundColor(.black).frame(maxWidth: .infinity).padding().background(Color.white).cornerRadius(15) }.padding(.horizontal, 40).padding(.bottom, 50) } }.onAppear { isRotating = true } }
+}
+struct FeatureRow: View { let icon: String; let text: String; var body: some View { HStack { Image(systemName: icon).foregroundColor(.white).frame(width: 30); Text(text).font(.title3).fontWeight(.medium).foregroundColor(.white); Spacer() }.padding(.horizontal, 40) } }
+
+// MARK: - MAP & CAMERA (Inclusi)
+struct MapView: View { @ObservedObject var viewModel: WeaViewModel; @State private var position = MapCameraPosition.region(MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: 45.4408, longitude: 12.3155), span: MKCoordinateSpan(latitudeDelta: 0.1, longitudeDelta: 0.1))); @State private var selectedStory: Story?; @State private var searchText = ""; @State private var region = MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: 45.4408, longitude: 12.3155), span: MKCoordinateSpan(latitudeDelta: 0.1, longitudeDelta: 0.1)); var body: some View { ZStack { Map(position: $position) { ForEach(viewModel.stories) { story in Annotation(story.user.username, coordinate: story.coordinate) { Button(action: { selectedStory = story }) { Image(uiImage: story.image).resizable().scaledToFill().frame(width: 45, height: 60).cornerRadius(8).overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white, lineWidth: 2)).shadow(radius: 3); Image(systemName: "triangle.fill").rotationEffect(.degrees(180)).offset(y: 30).foregroundColor(.white).shadow(radius: 1).font(.caption) } } } }.mapControls { MapUserLocationButton() }.fullScreenCover(item: $selectedStory) { story in StoryDetailView(story: story, isPresented: Binding(get: { selectedStory != nil }, set: { if !$0 { selectedStory = nil } }))}.onChange(of: viewModel.mapFocusRegion) { r in if let r = r { withAnimation { position = MapCameraPosition.region(r); region = r } } }; VStack { HStack { Image(systemName: "magnifyingglass").foregroundColor(.gray); TextField("Cerca", text: $searchText).foregroundColor(.black).onSubmit { CLGeocoder().geocodeAddressString(searchText) { p, e in guard let l = p?.first?.location else { return }; let r = MKCoordinateRegion(center: l.coordinate, span: MKCoordinateSpan(latitudeDelta: 0.1, longitudeDelta: 0.1)); region = r; withAnimation { position = MapCameraPosition.region(r) } } }.submitLabel(.search); if !searchText.isEmpty { Button(action: { searchText = "" }) { Image(systemName: "xmark.circle.fill").foregroundColor(.gray) } } }.padding().background(Color.white.opacity(0.95)).cornerRadius(25).shadow(radius: 5).padding(.top, 60).padding(.horizontal); Spacer(); HStack { Spacer(); VStack(spacing: 15) { Button(action: { var s = region.span; s.latitudeDelta *= 0.5; s.longitudeDelta *= 0.5; region.span = s; withAnimation { position = MapCameraPosition.region(region) } }) { Image(systemName: "plus").font(.title2).foregroundColor(.black).padding(12).background(Color.white).clipShape(Circle()).shadow(radius: 4) }; Button(action: { var s = region.span; s.latitudeDelta *= 2.0; s.longitudeDelta *= 2.0; region.span = s; withAnimation { position = MapCameraPosition.region(region) } }) { Image(systemName: "minus").font(.title2).foregroundColor(.black).padding(12).background(Color.white).clipShape(Circle()).shadow(radius: 4) } }.padding(.trailing, 20).padding(.bottom, 100) } } } } }
+struct CameraUploadView: View { @ObservedObject var viewModel: WeaViewModel; @Binding var isPresented: Bool; @State private var selectedImage: UIImage?; @State private var showImagePicker = false; @State private var sourceType: UIImagePickerController.SourceType = .camera; @State private var selectedIcon = "sun.max.fill"; let icons = ["sun.max.fill", "cloud.sun.fill", "cloud.fill", "cloud.rain.fill", "cloud.bolt.rain.fill", "snowflake", "wind"]; var body: some View { NavigationView { VStack { if let image = selectedImage { VStack { Image(uiImage: image).resizable().scaledToFill().frame(height: 350).cornerRadius(20).clipped().padding(); Text("Che tempo fa?").font(.headline); ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 20) { ForEach(icons, id: \.self) { icon in Button(action: { selectedIcon = icon }) { Image(systemName: icon).font(.title).foregroundColor(selectedIcon == icon ? .white : .black).padding().background(selectedIcon == icon ? Color.weaBlue : Color.gray.opacity(0.1)).clipShape(Circle()) } } }.padding() }; Spacer(); Button(action: { viewModel.addStory(image: image, icon: selectedIcon); isPresented = false }) { Text("Pubblica su WEA").bold().foregroundColor(.white).frame(maxWidth: .infinity).padding().background(Color.weaBlue).cornerRadius(15) }.padding() } } else { VStack(spacing: 20) { Image(systemName: "camera.aperture").font(.system(size: 80)).foregroundColor(.gray).padding(.bottom, 20); Text("Alza gli occhi al cielo").font(.title).bold().multilineTextAlignment(.center).padding(.horizontal); Button(action: { sourceType = .camera; showImagePicker = true }) { Label("Scatta Foto", systemImage: "camera").font(.headline).foregroundColor(.white).frame(maxWidth: .infinity).padding().background(Color.black).cornerRadius(12) }; Button(action: { sourceType = .photoLibrary; showImagePicker = true }) { Label("Scegli da Libreria", systemImage: "photo.on.rectangle").font(.headline).foregroundColor(.black).frame(maxWidth: .infinity).padding().background(Color.gray.opacity(0.2)).cornerRadius(12) } }.padding(40) } }.navigationTitle("Nuovo WeaTher").navigationBarItems(leading: Button("Annulla") { isPresented = false }).sheet(isPresented: $showImagePicker) { ImagePicker(image: $selectedImage, sourceType: sourceType) } } } }
+
+// UTILS
+struct CustomTabBar: View { @Binding var currentTab: Int; var body: some View { HStack { TabBarButton(icon: "house.fill", isSelected: currentTab == 0) { currentTab = 0 }; Spacer(); TabBarButton(icon: "map.fill", isSelected: currentTab == 1) { currentTab = 1 }; Spacer(); TabBarButton(icon: "person.circle.fill", isSelected: currentTab == 2) { currentTab = 2 } }.padding(20).background(Color.weaBg).cornerRadius(35).shadow(radius: 5).padding(.horizontal, 40).padding(.bottom, 10) } }
+struct TabBarButton: View { let icon: String; let isSelected: Bool; let action: () -> Void; var body: some View { Button(action: action) { Image(systemName: icon).font(.system(size: 24)).foregroundColor(isSelected ? .weaBlue : .gray) } } }
+struct StoryCard: View { let story: Story; var body: some View { ZStack(alignment: .bottomLeading) { Image(uiImage: story.image).resizable().scaledToFill().frame(width: 300, height: 450).clipped().cornerRadius(25).shadow(radius: 10); VStack { HStack { Spacer(); Image(systemName: "arrow.up.left.and.arrow.down.right").foregroundColor(.white).padding(10).background(.ultraThinMaterial).clipShape(Circle()) }; Spacer(); HStack { Text(story.timeAgo()).font(.subheadline).foregroundColor(.white).shadow(radius: 2); Spacer(); Image(systemName: story.weatherIcon).foregroundColor(.white).font(.title) } }.padding() }.frame(width: 300, height: 450) } }
+struct StoryDetailView: View { let story: Story; @Binding var isPresented: Bool; var body: some View { ZStack { Color.black.edgesIgnoringSafeArea(.all); Image(uiImage: story.image).resizable().scaledToFit(); VStack { HStack { Spacer(); Button(action: { isPresented = false }) { Image(systemName: "xmark.circle.fill").font(.largeTitle).foregroundColor(.white) }}.padding(); Spacer() } } } }
+struct ImagePicker: UIViewControllerRepresentable { @Binding var image: UIImage?; var sourceType: UIImagePickerController.SourceType; func makeUIViewController(context: Context) -> UIImagePickerController { let p = UIImagePickerController(); p.sourceType = sourceType; p.delegate = context.coordinator; if sourceType == .camera && !UIImagePickerController.isSourceTypeAvailable(.camera) { p.sourceType = .photoLibrary }; return p }; func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}; func makeCoordinator() -> Coordinator { Coordinator(self) }; class Coordinator: NSObject, UINavigationControllerDelegate, UIImagePickerControllerDelegate { let parent: ImagePicker; init(_ parent: ImagePicker) { self.parent = parent }; func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey : Any]) { if let uiImage = info[.originalImage] as? UIImage { parent.image = uiImage }; picker.dismiss(animated: true) } } }
+
+#Preview { ContentView() }
